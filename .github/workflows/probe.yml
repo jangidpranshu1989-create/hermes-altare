@@ -1,0 +1,11 @@
+name: probe altare
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsSL https://altare.gg/install.sh | sh
+          altr --version
+          strings $(command -v altr) | grep -oE 'https://[a-z0-9.-]*altare[a-z0-9.-]*' | sort | uniq -c | sort -rn | head -15
+          for h in api.altare.gg console.altare.gg; do curl -s -o /dev/null -w "$h %{http_code}\n" https://$h/; done
