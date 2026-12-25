@@ -1,0 +1,55 @@
+name: build, test and publish image
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+env:
+  IMAGE: ghcr.io/jangidpranshu1989-create/hermes-altare
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          VER=$(sed -n 's/^ARG HERMES_VERSION=//p' Dockerfile)
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} -t hermes-altare .
+      - name: Test like Altare (4 GB, data folder kept across restarts)
+        run: |
+          mkdir -p /tmp/data
+          run() {
+            docker rm -f hermes >/dev/null 2>&1 || true
+            docker run -d --name hermes --memory 3g -p 9120:9120 -v /tmp/data:/opt/data \
+              -e PORT=9120 -e ALTARE_URL=http://127.0.0.1:9120 \
+              -e HERMES_PASSWORD=ci-test-password-123 -e HERMES_SECRET=ci-secret-abcdefghijklmnopqrstuvwxyz012345 \
+              hermes-altare >/dev/null
+          }
+          wait_up() {
+            for i in $(seq 1 60); do
+              c=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9120/ || true)
+              [ "$c" = 302 ] && { echo "up after $((i*5))s"; return 0; }; sleep 5
+            done
+            docker logs hermes 2>&1 | tail -80; return 1
+          }
+          run; wait_up
+          curl -s -i http://127.0.0.1:9120/ | head -5
+          echo "remember: test" | docker exec -i hermes sh -c 'cat > /opt/data/memories/ci-check.md'
+          docker stats --no-stream hermes
+          run; wait_up    # a fresh container on the same data folder, like a redeploy
+          docker exec hermes test -f /opt/data/memories/ci-check.md && echo "data kept across redeploy"
+          docker exec hermes sh -c 'grep -A4 "^webapp:" /opt/data/config.yaml'
+          docker inspect hermes --format 'OOMKilled={{.State.OOMKilled}}'
+          # crash recovery: kill the gateway, s6 must bring it back
+          docker exec hermes pkill -9 -f "hermes gateway run" || true
+          sleep 20; wait_up && echo "gateway came back after a crash"
+          docker stats --no-stream hermes
+      - name: Publish
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker tag hermes-altare $IMAGE:$VER && docker tag hermes-altare $IMAGE:latest
+          docker push -q $IMAGE:$VER && docker push -q $IMAGE:latest
