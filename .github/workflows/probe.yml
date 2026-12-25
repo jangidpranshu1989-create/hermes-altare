@@ -5,7 +5,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -fsSL https://altare.gg/install.sh | sh
+          for i in 1 2 3 4 5 6; do curl -fsSL -A 'Mozilla/5.0 (X11; Linux x86_64)' -o altr https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64 && break; sleep 10; done
+          sudo install altr /usr/local/bin/altr
           altr --version
           strings $(command -v altr) | grep -oE 'https://[a-z0-9.-]*altare[a-z0-9.-]*' | sort | uniq -c | sort -rn | head -15
           altr docker create --help; altr docker --help; altr logs --help | head -30
