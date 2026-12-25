@@ -11,3 +11,7 @@ jobs:
           strings $(command -v altr) | grep -oE 'https://[a-z0-9.-]*altare[a-z0-9.-]*' | sort | uniq -c | sort -rn | head -15
           altr docker create --help; altr docker --help; altr logs --help | head -30
           for h in api.altare.gg console.altare.gg; do curl -s -o /dev/null -w "$h %{http_code}\n" https://$h/; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: altr
+          path: altr
