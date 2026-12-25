@@ -1,0 +1,33 @@
+name: test Altare box setup (proot)
+on: workflow_dispatch
+jobs:
+  box:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: jangidpranshu1989-create/hermes-agents
+          ref: altare-run
+          path: app
+      - name: Box like Altare (Debian 12, uid 1000, 4 GB, small /tmp, no new privileges)
+        run: |
+          docker run -d --name box --memory 4g --security-opt no-new-privileges --tmpfs /tmp:size=100m \
+            -p 9120:9120 debian:bookworm sleep infinity
+          docker exec box sh -c 'apt-get -qq update && apt-get -qq install -y python3 curl gcc g++ git ca-certificates procps >/dev/null && useradd -u 1000 -d /home/container -m container'
+          docker cp app/. box:/home/container/ && docker exec box chown -R 1000:1000 /home/container
+      - name: Install step
+        run: time docker exec -u 1000 -w /home/container box bash ./setup-hermes.sh --runtime-only
+      - name: Start and check
+        run: |
+          docker exec -u 1000 -w /home/container -d box sh -c 'PATH=/home/container/.venv/bin:$PATH PORT=9120 ALTARE_URL=http://127.0.0.1:9120 HERMES_USERNAME=pranshu HERMES_PASSWORD="ci-pass " GROQ_API_KEY=gsk_dummy exec hermes gateway > /home/container/run.log 2>&1'
+          up() { for i in $(seq 1 90); do c=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9120/ || true); [ "$c" = 302 ] && { echo "up after $((i*5))s"; return 0; }; sleep 5; done; return 1; }
+          up || { docker exec box tail -120 /home/container/run.log; exit 1; }
+          curl -s -i http://127.0.0.1:9120/ | head -4
+          code=$(curl -s -o /dev/null -w '%{http_code}' -c /tmp/cj -X POST -d 'username=pranshu&password=ci-pass' http://127.0.0.1:9120/login); echo "login POST -> $code"
+          docker stats --no-stream box
+          docker exec box sh -c 'grep -A5 "^webapp:" /home/container/hermes-data/config.yaml; grep -A3 "^model:" /home/container/hermes-data/config.yaml'
+          echo "== crash test"; docker exec box pkill -9 -f "gateway run" ; sleep 15; up && echo "came back after crash"
+          docker exec box tail -40 /home/container/run.log
+          echo "== second install is a no-op"; time docker exec -u 1000 -w /home/container box bash ./setup-hermes.sh --runtime-only
+          docker exec box du -sh /home/container/.hermes-altare
