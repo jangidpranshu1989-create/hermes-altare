@@ -1,0 +1,57 @@
+name: test Altare box, Paperclip only (Hermes off)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: hermes-agents branch to test
+        default: paperclip-altare
+jobs:
+  box:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: jangidpranshu1989-create/hermes-agents
+          ref: ${{ inputs.ref }}
+          path: app
+      - name: Box like Altare (Debian 12, uid 1000, 4 GB, small /tmp, no new privileges)
+        run: |
+          docker run -d --name box --memory 4g --security-opt no-new-privileges --tmpfs /tmp:size=100m \
+            debian:bookworm sleep infinity
+          docker exec box sh -c 'apt-get -qq update && apt-get -qq install -y python3 curl xz-utils git ca-certificates procps >/dev/null && useradd -u 1000 -d /home/container -m container'
+          docker cp app/. box:/home/container/ && docker exec box chown -R 1000:1000 /home/container
+      - name: Install step
+        run: time docker exec -u 1000 -w /home/container box bash ./setup-hermes.sh --runtime-only
+      - name: Start and check both names
+        run: |
+          start() {
+            docker exec -u 1000 -w /home/container -d box sh -c 'ALTARE=1 PATH=/home/container/.venv/bin:$PATH PORT=9120 ALTARE_URL=https://hermes-agents.go.altare.global exec hermes gateway >> /home/container/run.log 2>&1'
+          }
+          code() { docker exec box curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: $1" -H 'X-Forwarded-Proto: https' "http://127.0.0.1:9120$2" || true; }
+          wait_both() {
+            for i in $(seq 1 120); do
+              p=$(code hermes-agents.go.altare.global /api/health); u=$(code anything.example /api/health)
+              [ "$p" = 200 ] && [ "$u" = 200 ] && { echo "Paperclip up after $((i*5))s on the app address (paperclip $p)"; return 0; }
+              sleep 5
+            done
+            echo "paperclip=$p other=$u"; docker exec box tail -150 /home/container/run.log; docker exec box ps -eo pid,ppid,stat,etime,args | cut -c1-160; return 1
+          }
+          start; wait_both
+          docker exec box curl -s -m 10 -H 'Host: hermes-agents.go.altare.global' http://127.0.0.1:9120/api/health; echo
+          docker exec box sh -c 'ps -eo args | grep -c "[g]ateway run" || true' | sed 's/^/hermes processes: /'; docker exec box sh -c 'ls /home/container/.hermes-altare/rootfs 2>/dev/null | wc -l' | sed 's/^/hermes rootfs entries: /'
+          for i in $(seq 1 30); do docker exec box grep -q "FIRST ADMIN LINK\|admin already\|admin link not created" /home/container/run.log && break; sleep 5; done
+          docker exec box grep -a "FIRST ADMIN LINK\|admin already\|admin link not created\|router\]\|Paperclip:" /home/container/run.log
+          docker exec box cat /home/container/paperclip-data/first-admin-invite.txt
+          docker stats --no-stream box
+          echo "== crash test: kill Paperclip and the router"
+          docker exec box pkill -9 -f router.js || true; docker exec box pkill -9 -f "paperclipai" || true
+          sleep 10; wait_both && echo "came back after crash"
+          echo "== restart like a redeploy (data kept)"
+          docker exec box pkill -TERM -f "hermes gateway" || true; sleep 15; docker exec box pkill -9 -f "[p]ostgres" || true
+          docker exec box sh -c 'pkill -9 -f "[p]root"; pkill -9 -f "[n]ode"; true'; sleep 3
+          docker exec box ps -eo pid,ppid,stat,args | cut -c1-160
+          start; wait_both
+                    docker stats --no-stream box
+          docker exec box du -sh /home/container/.paperclip-altare /home/container/paperclip-data
+          docker exec box tail -30 /home/container/run.log
