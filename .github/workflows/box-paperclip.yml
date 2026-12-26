@@ -48,8 +48,8 @@ jobs:
           docker exec box pkill -9 -f router.js || true; docker exec box pkill -9 -f "paperclipai" || true
           sleep 10; wait_both && echo "came back after crash"
           echo "== restart like a redeploy (data kept)"
-          docker exec box pkill -TERM -f "hermes gateway" || true; sleep 15; docker exec box pkill -9 -f postgres || true
-          docker exec box sh -c 'pkill -9 -f proot; pkill -9 -f node; true'; sleep 3
+          docker exec box pkill -TERM -f "hermes gateway" || true; sleep 15; docker exec box pkill -9 -f "[p]ostgres" || true
+          docker exec box sh -c 'pkill -9 -f "[p]root"; pkill -9 -f "[n]ode"; true'; sleep 3
           start; wait_both
           docker exec -u 1000 box bash /home/container/.venv/bin/hermes --version || true
           docker stats --no-stream box
