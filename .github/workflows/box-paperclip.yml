@@ -40,8 +40,8 @@ jobs:
           start; wait_both
           docker exec box curl -s -H 'Host: paperclip-hermes-agents.go.altare.global' http://127.0.0.1:9120/api/health; echo
           echo "unknown name goes to Hermes: $(code example.com /)"
-          for i in $(seq 1 30); do docker exec box grep -q "FIRST ADMIN LINK\|admin already" /home/container/run.log && break; sleep 5; done
-          docker exec box grep -a "FIRST ADMIN LINK\|admin already\|router\]\|Paperclip:" /home/container/run.log
+          for i in $(seq 1 30); do docker exec box grep -q "FIRST ADMIN LINK\|admin already\|admin link not created" /home/container/run.log && break; sleep 5; done
+          docker exec box grep -a "FIRST ADMIN LINK\|admin already\|admin link not created\|router\]\|Paperclip:" /home/container/run.log
           docker exec box cat /home/container/paperclip-data/first-admin-invite.txt
           docker stats --no-stream box
           echo "== crash test: kill Paperclip and the router"
