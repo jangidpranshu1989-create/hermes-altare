@@ -19,10 +19,10 @@ jobs:
         run: |
           docker run -d --name box --memory 4g --security-opt no-new-privileges --tmpfs /tmp:size=100m \
             debian:bookworm sleep infinity
-          docker exec box sh -c 'apt-get -qq update && apt-get -qq install -y python3 curl xz-utils git ca-certificates procps >/dev/null && useradd -u 1000 -d /home/container -m container'
+          docker exec box sh -c 'apt-get -qq update && apt-get -qq install -y python3 curl git ca-certificates procps >/dev/null && useradd -u 1000 -d /home/container -m container'
           docker cp app/. box:/home/container/ && docker exec box chown -R 1000:1000 /home/container
       - name: Install step
-        run: time docker exec -u 1000 -w /home/container box bash ./setup-hermes.sh --runtime-only
+        run: time docker exec -u 1000 -w /home/container -e npm_config_ignore_scripts=true -e PNPM_IGNORE_SCRIPTS=true box bash ./setup-hermes.sh --runtime-only
       - name: Start and check both names
         run: |
           start() {
