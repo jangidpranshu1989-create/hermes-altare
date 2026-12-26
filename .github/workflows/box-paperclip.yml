@@ -8,7 +8,7 @@ on:
 jobs:
   box:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,17 +28,17 @@ jobs:
           start() {
             docker exec -u 1000 -w /home/container -d box sh -c 'ALTARE=1 PATH=/home/container/.venv/bin:$PATH PORT=9120 ALTARE_URL=https://hermes-agents.go.altare.global HERMES_USERNAME=pranshu HERMES_PASSWORD=ci-pass GROQ_API_KEY=gsk_dummy exec hermes gateway >> /home/container/run.log 2>&1'
           }
-          code() { docker exec box curl -s -o /dev/null -w '%{http_code}' -H "Host: $1" -H 'X-Forwarded-Proto: https' "http://127.0.0.1:9120$2" || true; }
+          code() { docker exec box curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: $1" -H 'X-Forwarded-Proto: https' "http://127.0.0.1:9120$2" || true; }
           wait_both() {
             for i in $(seq 1 120); do
               h=$(code hermes-agents.go.altare.global /); p=$(code paperclip-hermes-agents.go.altare.global /api/health)
               [ "$h" = 302 ] && [ "$p" = 200 ] && { echo "both up after $((i*5))s (hermes $h, paperclip $p)"; return 0; }
               sleep 5
             done
-            echo "hermes=$h paperclip=$p"; docker exec box tail -150 /home/container/run.log; return 1
+            echo "hermes=$h paperclip=$p"; docker exec box tail -150 /home/container/run.log; docker exec box ps -eo pid,ppid,stat,etime,args | cut -c1-160; return 1
           }
           start; wait_both
-          docker exec box curl -s -H 'Host: paperclip-hermes-agents.go.altare.global' http://127.0.0.1:9120/api/health; echo
+          docker exec box curl -s -m 10 -H 'Host: paperclip-hermes-agents.go.altare.global' http://127.0.0.1:9120/api/health; echo
           echo "unknown name goes to Hermes: $(code example.com /)"
           for i in $(seq 1 30); do docker exec box grep -q "FIRST ADMIN LINK\|admin already\|admin link not created" /home/container/run.log && break; sleep 5; done
           docker exec box grep -a "FIRST ADMIN LINK\|admin already\|admin link not created\|router\]\|Paperclip:" /home/container/run.log
@@ -50,8 +50,9 @@ jobs:
           echo "== restart like a redeploy (data kept)"
           docker exec box pkill -TERM -f "hermes gateway" || true; sleep 15; docker exec box pkill -9 -f "[p]ostgres" || true
           docker exec box sh -c 'pkill -9 -f "[p]root"; pkill -9 -f "[n]ode"; true'; sleep 3
+          docker exec box ps -eo pid,ppid,stat,args | cut -c1-160
           start; wait_both
-          docker exec -u 1000 box bash /home/container/.venv/bin/hermes --version || true
+          timeout 120 docker exec -u 1000 box bash /home/container/.venv/bin/hermes --version || true
           docker stats --no-stream box
           docker exec box du -sh /home/container/.paperclip-altare /home/container/.hermes-altare /home/container/paperclip-data
           docker exec box tail -30 /home/container/run.log
