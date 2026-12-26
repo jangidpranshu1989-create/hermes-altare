@@ -32,7 +32,7 @@ jobs:
           wait_both() {
             for i in $(seq 1 120); do
               p=$(code hermes-agents.go.altare.global /api/health); u=$(code anything.example /api/health)
-              [ "$p" = 200 ] && [ "$u" = 200 ] && { echo "Paperclip up after $((i*5))s on the app address (paperclip $p)"; return 0; }
+              [ "$p" = 200 ] && [ "$u" = 403 ] && { echo "Paperclip up after $((i*5))s on the app address (paperclip $p, unknown name $u)"; return 0; }
               sleep 5
             done
             echo "paperclip=$p other=$u"; docker exec box tail -150 /home/container/run.log; docker exec box ps -eo pid,ppid,stat,etime,args | cut -c1-160; return 1
