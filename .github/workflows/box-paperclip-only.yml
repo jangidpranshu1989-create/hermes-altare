@@ -23,10 +23,15 @@ jobs:
           docker cp app/. box:/home/container/ && docker exec box chown -R 1000:1000 /home/container
       - name: Install step
         run: time docker exec -u 1000 -w /home/container -e npm_config_ignore_scripts=true -e PNPM_IGNORE_SCRIPTS=true box bash ./setup-hermes.sh --runtime-only
+      - name: OpenCode providers (NVIDIA NIM, Groq, Gemini)
+        run: |
+          docker exec -u 1000 box bash -c 'export PATH=/home/container/.paperclip-altare/node/bin:$PATH HOME=/tmp/oc; mkdir -p $HOME; command -v opencode; opencode --version
+            NVIDIA_API_KEY=x GROQ_API_KEY=x GOOGLE_GENERATIVE_AI_API_KEY=x opencode models > /tmp/models.txt
+            cut -d/ -f1 /tmp/models.txt | sort | uniq -c; for p in nvidia groq google; do grep -q "^$p/" /tmp/models.txt || { echo "missing $p"; exit 1; }; done'
       - name: Start and check both names
         run: |
           start() {
-            docker exec -u 1000 -w /home/container -d box sh -c 'ALTARE=1 PATH=/home/container/.venv/bin:$PATH PORT=9120 ALTARE_URL=https://hermes-agents.go.altare.global exec hermes gateway >> /home/container/run.log 2>&1'
+            docker exec -u 1000 -w /home/container -d box sh -c 'ALTARE=1 NVIDIA_NIM_API_KEY=x GROQ_API_KEY=x PATH=/home/container/.venv/bin:$PATH PORT=9120 ALTARE_URL=https://hermes-agents.go.altare.global exec hermes gateway >> /home/container/run.log 2>&1'
           }
           code() { docker exec box curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Host: $1" -H 'X-Forwarded-Proto: https' "http://127.0.0.1:9120$2" || true; }
           wait_both() {
@@ -41,7 +46,7 @@ jobs:
           docker exec box curl -s -m 10 -H 'Host: hermes-agents.go.altare.global' http://127.0.0.1:9120/api/health; echo
           docker exec box sh -c 'ps -eo args | grep -c "[g]ateway run" || true' | sed 's/^/hermes processes: /'; docker exec box sh -c 'ls /home/container/.hermes-altare/rootfs 2>/dev/null | wc -l' | sed 's/^/hermes rootfs entries: /'
           for i in $(seq 1 30); do docker exec box grep -q "FIRST ADMIN LINK\|admin already\|admin link not created" /home/container/run.log && break; sleep 5; done
-          docker exec box grep -a "FIRST ADMIN LINK\|admin already\|admin link not created\|router\]\|Paperclip:" /home/container/run.log
+          docker exec box grep -a "FIRST ADMIN LINK\|admin already\|admin link not created\|router\]\|Paperclip:\|AI keys" /home/container/run.log
           docker exec box cat /home/container/paperclip-data/first-admin-invite.txt
           docker stats --no-stream box
           echo "== crash test: kill Paperclip and the router"
